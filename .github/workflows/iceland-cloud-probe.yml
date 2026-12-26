@@ -1,0 +1,154 @@
+name: iceland cloud probe (macos-26, no firmware)
+
+# Cloud build probe for OnePlus Pad 3 Pro (OPD2513 / iceland):
+# compiles the native XNU kernel + native device drivers on a GitHub macos-26
+# runner with NO proprietary firmware and NO Apple kernelcache (zero-firmware
+# zero-slot patch + --skip-prelink). The produced kernel.macho is a toolchain
+# proof only: it is NOT bootable and must NOT be flashed.
+#
+# Sources (all public, pinned where it matters):
+#   device  liuliujustin8-ly/UniXNU-iceland  (12GB+256GB adaptation, used as device repo)
+#   core    UniXNU/UniXNU @ 46e733132a52b16fb92f12802cfbe244814e6f2b
+#   shared  UniXNU/UniXNU-sheng @ main
+#   soc     Sunshineix/UniXNU-sm8850-common @ 01dc053d5bc4a8590b4f66a65761bbb998de8066
+
+on:
+  workflow_dispatch:
+    inputs:
+      core_ref:
+        description: UniXNU core commit/branch
+        type: string
+        default: 46e733132a52b16fb92f12802cfbe244814e6f2b
+      device_ref:
+        description: device repo branch/commit
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iceland-cloud-probe-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out build harness (this repo)
+        uses: actions/checkout@v4
+        with:
+          path: harness
+
+      - name: Check out device repo (public 12GB+256GB adaptation)
+        uses: actions/checkout@v4
+        with:
+          repository: liuliujustin8-ly/UniXNU-iceland
+          ref: ${{ inputs.device_ref }}
+          path: device
+
+      - name: Check out UniXNU core
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: ${{ inputs.core_ref }}
+          path: UniXNU
+          submodules: recursive
+
+      - name: Check out UniXNU-sheng (shared Qualcomm drivers)
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU-sheng
+          ref: main
+          path: UniXNU-sheng
+          submodules: recursive
+
+      - name: Check out SM8850 SoC feed (public skeleton)
+        uses: actions/checkout@v4
+        with:
+          repository: Sunshineix/UniXNU-sm8850-common
+          ref: 01dc053d5bc4a8590b4f66a65761bbb998de8066
+          path: UniXNU-sm8850-common
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Lay out the iceland workspace (checkouts + inputs)
+        run: |
+          WSROOT="$(dirname "$GITHUB_WORKSPACE")"
+          mkdir -p "$WSROOT/checkouts" "$WSROOT/inputs"
+          ln -sfn "$GITHUB_WORKSPACE/device" "$WSROOT/checkouts/UniXNU-iceland"
+          ln -sfn "$GITHUB_WORKSPACE/UniXNU" "$WSROOT/checkouts/UniXNU"
+          ln -sfn "$GITHUB_WORKSPACE/UniXNU-sheng" "$WSROOT/checkouts/UniXNU-sheng"
+          ln -sfn "$GITHUB_WORKSPACE/UniXNU-sm8850-common" "$WSROOT/checkouts/UniXNU-sm8850-common"
+          ls -la "$WSROOT/checkouts"
+          echo "WSROOT=$WSROOT"
+
+      - name: Install build tools
+        run: |
+          brew install dtc llvm lld llvm@22 lld@22 cmake mtools ninja bison pkgconf rustup unifdef openssl@3 zstd
+          {
+            echo "$HOME/.cargo/bin"
+            echo "/opt/homebrew/opt/bison/bin"
+            echo "$(brew --prefix unifdef)/bin"
+          } >> "$GITHUB_PATH"
+          rustup toolchain install 1.98.0 --profile minimal --component rust-src
+
+      - name: Apply no-firmware probe patch (zero slots for GPU / touch firmware)
+        run: |
+          python3 "$GITHUB_WORKSPACE/harness/cloud/no_firmware_probe_patch.py" "$GITHUB_WORKSPACE/device"
+          grep -n "_SLOTS" "$GITHUB_WORKSPACE/device/package/build-iceland-adreno840.py" | head -3
+          grep -n "space 262336" "$GITHUB_WORKSPACE/device/package/touch/build_touch.py" | head -3
+
+      - name: Prepare tree (defconfig + fetch + tree)
+        working-directory: UniXNU
+        run: |
+          ./unixnu defconfig iceland_macos_defconfig -D ../device --os macos-27
+          ./unixnu fetch --os macos-27
+          ./unixnu tree
+
+      - name: Build Ath12kWifi kernel objects
+        continue-on-error: true
+        run: |
+          mkdir -p "$HOME/unixnu-out/iceland"
+          PYTHONPATH="$PWD/UniXNU/scripts" UNIXNU_XNU_ARCH=arm64e UNIXNU_IOS_VERSION=27.0 \
+            python3 UniXNU-sheng/scripts/build-ath12k-wifi.py UniXNU-sheng/drivers/Ath12kWifi \
+            "$HOME/unixnu-out/iceland/ath12k-wifi-macos27"
+          ls "$HOME/unixnu-out/iceland/ath12k-wifi-macos27"/*.o | wc -l
+          echo "ICELAND_ATH12K_OBJS_DIR=$HOME/unixnu-out/iceland/ath12k-wifi-macos27" >> "$GITHUB_ENV"
+
+      - name: Build kernel (native link only, prelink skipped)
+        run: |
+          cd "$GITHUB_WORKSPACE/UniXNU"
+          export ICELAND_MACOS_SDK="$(xcrun --sdk macosx --show-sdk-path)"
+          ./unixnu build kernel --skip-prelink -j 3
+          echo "=== kernel outputs ==="
+          find out/iceland -maxdepth 5 -type f | sort | head -60
+
+      - name: Upload probe kernel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: iceland-cloud-probe-kernel
+          path: |
+            UniXNU/out/iceland/*/*/kernel/kernel.macho
+            UniXNU/out/iceland/*/*/kernel/kernel.json
+          if-no-files-found: warn
+          retention-days: 3
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iceland-cloud-probe-logs
+          path: |
+            UniXNU/out/iceland/*/*/logs/
+          if-no-files-found: ignore
+          retention-days: 3
