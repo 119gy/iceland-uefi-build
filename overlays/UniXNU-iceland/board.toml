@@ -9,9 +9,10 @@ description = "OnePlus Pad 3 Pro (OPD2513 / OP6547L1, SM8850P, 16 GB RAM, 3392x2
 kit = "iceland"
 
 [userdata]
-# Dedicated non-overlapping 300.000 GiB UniXNU partition (sda16 "unixnu", stock zhangxucheng018 layout).
-# ColorOS 17 userdata (sda15) cleanly occupies LBA 4444908..45801215 (157.762 GiB); rawdump (sda11) is 49736..115271.
-first_lba = 45801216
+# Dedicated non-overlapping 200.000 GiB UniXNU partition (sda16 "unixnu", trimmed for this 16GB/512GB device).
+# ColorOS 17 userdata (sda15) occupies LBA 4444908..72015615 (257.762 GiB); rawdump (sda11) is 49736..115271.
+# Trimmed from 300 GiB -> 200 GiB so the user's existing userdata (177.5 GiB used) does not need to be wiped.
+first_lba = 72015616
 last_lba = 124444415
 lba_bytes = 4096
 
