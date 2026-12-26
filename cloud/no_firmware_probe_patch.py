@@ -106,4 +106,15 @@ def patch(rel, old, new):
 
 patch('package/build-iceland-adreno840.py', OLD_GPU, NEW_GPU)
 patch('package/touch/build_touch.py', OLD_TOUCH, NEW_TOUCH)
+
+# the SUCCESS banner at the end of build_touch_objects still references fw_data
+p = dev / 'package/touch/build_touch.py'
+s = p.read_bytes()
+old = b'NT36536 FW {len(fw_data)} B'
+new = b'NT36536 FW 0 B (cloud probe placeholder)'
+if old in s:
+    p.write_bytes(s.replace(old, new, 1))
+    print('patched: touch SUCCESS banner')
+else:
+    raise SystemExit('touch SUCCESS banner pattern not found')
 print('cloud probe patch applied (no-firmware zero slots)')
