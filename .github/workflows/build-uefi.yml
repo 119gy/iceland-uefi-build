@@ -23,7 +23,7 @@ jobs:
       - name: toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential uuid-dev iasl nasm python3-pip clang lld llvm unzip
+          sudo apt-get install -y build-essential uuid-dev iasl nasm python3-pip clang lld llvm unzip mono-complete ca-certificates-mono
           clang --version | head -1
 
       - name: fetch Mu-Silicium and submodules
