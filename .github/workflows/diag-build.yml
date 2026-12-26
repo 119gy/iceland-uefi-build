@@ -1,0 +1,112 @@
+name: diag iceland UEFI boot
+
+on:
+  workflow_dispatch:
+
+jobs:
+  v1-simplefb:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: checkout inputs
+        uses: actions/checkout@v4
+      - name: unpack inputs
+        run: |
+          unzip -q iceland-inputs.zip -d inputs
+          test -f inputs/iceland.toml
+          test -f inputs/Resources/DTBs/iceland.dtb
+      - name: toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential uuid-dev iasl nasm python3-pip clang lld llvm mono-complete ca-certificates-mono unzip
+      - name: fetch Mu-Silicium and submodules
+        run: |
+          git clone --depth 1 https://github.com/Project-Silicium/Mu-Silicium.git mu
+          cd mu
+          git submodule update --init --recursive --depth 1
+      - name: overlay iceland + simplefb
+        run: |
+          rm -rf mu/Platforms/OnePlus/icelandPkg mu/Binaries/iceland
+          cp -r inputs/icelandPkg mu/Platforms/OnePlus/icelandPkg
+          cp -r inputs/Binaries/iceland mu/Binaries/iceland
+          cp inputs/iceland.toml mu/Resources/Configs/iceland.toml
+          cp inputs/Resources/DTBs/iceland.dtb mu/Resources/DTBs/iceland.dtb
+          printf 'dummy' > mu/Resources/ramdisk
+          sed -i 's/USE_CUSTOM_DISPLAY_DRIVER      = 1/USE_CUSTOM_DISPLAY_DRIVER      = 0/' mu/Platforms/OnePlus/icelandPkg/iceland.dsc
+          grep USE_CUSTOM_DISPLAY_DRIVER mu/Platforms/OnePlus/icelandPkg/iceland.dsc
+      - name: python deps
+        run: python3 -m pip install -r mu/pip-requirements.txt
+      - name: build
+        working-directory: mu
+        run: python3 build_uefi.py -d iceland -r RELEASE
+      - name: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: diag-v1-simplefb
+          path: mu/Mu-iceland*.img
+
+  v2-infiniti-maps:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: checkout inputs
+        uses: actions/checkout@v4
+      - name: unpack inputs
+        run: |
+          unzip -q iceland-inputs.zip -d inputs
+          test -f inputs/iceland.toml
+          test -f inputs/Resources/DTBs/iceland.dtb
+      - name: toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential uuid-dev iasl nasm python3-pip clang lld llvm mono-complete ca-certificates-mono unzip
+      - name: fetch Mu-Silicium and submodules
+        run: |
+          git clone --depth 1 https://github.com/Project-Silicium/Mu-Silicium.git mu
+          cd mu
+          git submodule update --init --recursive --depth 1
+      - name: overlay iceland + infiniti memory/config maps
+        run: |
+          rm -rf mu/Platforms/OnePlus/icelandPkg mu/Binaries/iceland
+          cp -r inputs/icelandPkg mu/Platforms/OnePlus/icelandPkg
+          cp -r inputs/Binaries/iceland mu/Binaries/iceland
+          cp inputs/iceland.toml mu/Resources/Configs/iceland.toml
+          cp inputs/Resources/DTBs/iceland.dtb mu/Resources/DTBs/iceland.dtb
+          printf 'dummy' > mu/Resources/ramdisk
+          cp mu/Platforms/OnePlus/infinitiPkg/Library/MemoryMapLib/MemoryMapLib.c mu/Platforms/OnePlus/icelandPkg/Library/MemoryMapLib/MemoryMapLib.c
+          cp mu/Platforms/OnePlus/infinitiPkg/Library/ConfigurationMapLib/ConfigurationMapLib.c mu/Platforms/OnePlus/icelandPkg/Library/ConfigurationMapLib/ConfigurationMapLib.c
+      - name: python deps
+        run: python3 -m pip install -r mu/pip-requirements.txt
+      - name: build
+        working-directory: mu
+        run: python3 build_uefi.py -d iceland -r RELEASE
+      - name: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: diag-v2-infiniti-maps
+          path: mu/Mu-iceland*.img
+
+  v3-infiniti-control:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: checkout inputs
+        uses: actions/checkout@v4
+      - name: toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential uuid-dev iasl nasm python3-pip clang lld llvm mono-complete ca-certificates-mono unzip
+      - name: fetch Mu-Silicium and submodules
+        run: |
+          git clone --depth 1 https://github.com/Project-Silicium/Mu-Silicium.git mu
+          cd mu
+          git submodule update --init --recursive --depth 1
+      - name: prepare ramdisk
+        run: printf 'dummy' > mu/Resources/ramdisk
+      - name: python deps
+        run: python3 -m pip install -r mu/pip-requirements.txt
+      - name: build
+        working-directory: mu
+        run: python3 build_uefi.py -d infiniti -r RELEASE
+      - name: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: diag-v3-infiniti-control
+          path: mu/Mu-infiniti*.img
