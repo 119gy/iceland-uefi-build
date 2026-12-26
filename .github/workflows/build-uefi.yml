@@ -1,0 +1,53 @@
+name: build iceland UEFI
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  uefi:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: checkout inputs
+        uses: actions/checkout@v4
+
+      - name: unpack inputs
+        run: |
+          unzip -q iceland-inputs.zip -d inputs
+          ls inputs
+          test -f inputs/iceland.toml
+          test -d inputs/icelandPkg
+          test -f inputs/Binaries/iceland/RawFiles/Panel_XN251_P_D_A0024_dsc_vid.xml
+
+      - name: toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential uuid-dev iasl nasm python3-pip clang lld llvm unzip
+          clang --version | head -1
+
+      - name: fetch Mu-Silicium and submodules
+        run: |
+          git clone --depth 1 https://github.com/Project-Silicium/Mu-Silicium.git mu
+          cd mu
+          git submodule update --init --recursive --depth 1
+
+      - name: overlay iceland
+        run: |
+          rm -rf mu/Platforms/OnePlus/icelandPkg mu/Binaries/iceland
+          cp -r inputs/icelandPkg mu/Platforms/OnePlus/icelandPkg
+          cp -r inputs/Binaries/iceland mu/Binaries/iceland
+          cp inputs/iceland.toml mu/Resources/Configs/iceland.toml
+
+      - name: python deps
+        run: python3 -m pip install -r mu/pip-requirements.txt
+
+      - name: build
+        working-directory: mu
+        run: python3 build_uefi.py -d iceland -r RELEASE
+
+      - name: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mu-iceland
+          path: mu/Mu-iceland*.img
