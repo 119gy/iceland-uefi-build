@@ -38,6 +38,9 @@ jobs:
           cp -r inputs/icelandPkg mu/Platforms/OnePlus/icelandPkg
           cp -r inputs/Binaries/iceland mu/Binaries/iceland
           cp inputs/iceland.toml mu/Resources/Configs/iceland.toml
+          mkdir -p mu/Resources/DTBs
+          cp inputs/Resources/DTBs/iceland.dtb mu/Resources/DTBs/iceland.dtb
+          printf 'dummy' > mu/Resources/ramdisk
 
       - name: python deps
         run: python3 -m pip install -r mu/pip-requirements.txt
