@@ -77,6 +77,13 @@ jobs:
           ref: 01dc053d5bc4a8590b4f66a65761bbb998de8066
           path: UniXNU-sm8850-common
 
+      - name: Normalise SoC feed (device expects patches/xnu-12377/series)
+        run: |
+          cd "$GITHUB_WORKSPACE/UniXNU-sm8850-common"
+          if [ ! -d patches/xnu-12377 ]; then cp -r patches/xnu patches/xnu-12377; fi
+          ls -la patches/xnu-12377
+          cat patches/xnu-12377/series
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
