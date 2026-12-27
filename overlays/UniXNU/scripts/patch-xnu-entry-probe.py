@@ -459,6 +459,7 @@ _start:
         if len(loops) != 1:
             raise SystemExit(f'expected one bootstrap exhaustion loop, got {len(loops)}')
         exhaustion_sites = loops
+    post_mmu_site = AFTER_MMU_VA if args.no_reset else None
     with tempfile.TemporaryDirectory() as tmp:
         for site, stage, symbols in sites:
             source = RESET_BEFORE if (stage == 4 and args.reset_before) else SOURCES[stage].format(ticks=TIMEBASE * args.reset_delay)
@@ -472,11 +473,21 @@ _start:
             if len(code) > CAVE_SIZE:
                 raise SystemExit('Exhaustion marker code too large')
             data[file_offset(CAVES[3]):file_offset(CAVES[3]) + len(code)] = code
+        if post_mmu_site is not None:
+            # Yellow at slot 2 then spin: MMU is on and the CPU did not fault at msr sctlr_el1.
+            source = '.text\n.global _start\n_start:\n' + PAINT.format(args='x20', xoff=48, lo='0xFF00', hi='0xFFFF') + '1:\n  b 1b\n'
+            code = assemble(source, CAVES[4], {}, Path(tmp))
+            if len(code) > CAVE_SIZE:
+                raise SystemExit('Post-MMU marker code too large')
+            data[file_offset(CAVES[4]):file_offset(CAVES[4]) + len(code)] = code
     for site, stage, _ in sites:
         struct.pack_into('<I', data, file_offset(site), branch(site, CAVES[stage]))
     for va in exhaustion_sites:
         struct.pack_into('<I', data, file_offset(va), branch(va, CAVES[3]))
         description += f', bootstrap exhaustion marker red at {va:#x}'
+    if post_mmu_site is not None:
+        struct.pack_into('<I', data, file_offset(post_mmu_site), branch(post_mmu_site, CAVES[4]))
+        description += f', post-MMU yellow hold at {post_mmu_site:#x}'
     if False and args.panic_screen:  # boot-progress stage 1/2 only; panic screen disabled for diagnostics
         # Right after the last probe cave in use, so the padding is shared as tightly as possible.
         PANIC_CAVE = max(CAVES[stage] for _, stage, _ in sites) + CAVE_SIZE
