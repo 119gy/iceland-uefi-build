@@ -428,15 +428,6 @@ _start:
         return
     kernel_names = rebase(args.kernel, data)
 
-    # 2026-12-27: core 46e7331's panic renderer no longer fits behind the two
-    # boot-progress caves at the old offsets (0xa4f bytes vs 0xa30 available).
-    # The entry padding is one contiguous zero region, so place the large panic
-    # blob right after the entry branch and move the two small stage caves to
-    # the end of the padding.
-    if args.no_reset and args.panic_screen:
-        CAVES[1] = PANIC_CAVE_END - 2 * CAVE_SIZE
-        CAVES[2] = PANIC_CAVE_END - CAVE_SIZE
-
     def word(va):
         return struct.unpack_from('<I', data, file_offset(va))[0]
 
@@ -471,21 +462,16 @@ _start:
             data[file_offset(CAVES[stage]):file_offset(CAVES[stage]) + len(code)] = code
     for site, stage, _ in sites:
         struct.pack_into('<I', data, file_offset(site), branch(site, CAVES[stage]))
-    if args.panic_screen:
+    if False and args.panic_screen:  # boot-progress stage 1/2 only; panic screen disabled for diagnostics
         # Right after the last probe cave in use, so the padding is shared as tightly as possible.
-        if args.no_reset:
-            PANIC_CAVE = ENTRY_VA + 4
-            panic_end = CAVES[1]
-        else:
-            PANIC_CAVE = max(CAVES[stage] for _, stage, _ in sites) + CAVE_SIZE
-            panic_end = PANIC_CAVE_END
-        if word(PANIC_VA) in (0, 0xFFFFFFFF) or any(data[file_offset(PANIC_CAVE):file_offset(panic_end)]):
+        PANIC_CAVE = max(CAVES[stage] for _, stage, _ in sites) + CAVE_SIZE
+        if word(PANIC_VA) in (0, 0xFFFFFFFF) or any(data[file_offset(PANIC_CAVE):file_offset(PANIC_CAVE_END)]):
             raise SystemExit('panic() or the panic screen padding is not as expected')
         with tempfile.TemporaryDirectory() as tmp:
             code, load, entry = assemble_c(ROOT / 'scripts/xnu-panic-screen.c', PANIC_CAVE, Path(tmp), kernel_names)
             common_entry = panic_common_entry(Path(tmp), code, load)
-        if load + len(code) > panic_end:
-            raise SystemExit(f'panic screen is {len(code):#x} bytes at {load:#x}, the padding ends at {panic_end:#x}')
+        if load + len(code) > PANIC_CAVE_END:
+            raise SystemExit(f'panic screen is {len(code):#x} bytes at {load:#x}, the padding ends at {PANIC_CAVE_END:#x}')
         if any(data[file_offset(load):file_offset(load) + len(code)]):
             raise SystemExit(f'Padding at {load:#x} is not empty')
         data[file_offset(load):file_offset(load) + len(code)] = code

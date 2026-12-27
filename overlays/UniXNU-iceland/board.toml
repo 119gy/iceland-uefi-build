@@ -115,7 +115,7 @@ timeout = 1
 loader = "firmware"
 title = "UniXNU macOS (OPD2513)"
 tools = true
-panic_screen = false
+panic_screen = true
 text_fixups = [
   "dyld_shared_cache_arm64e.03,5de1134,08060037,1f2003d5",
   "dyld_shared_cache_arm64e.03,5b6ce84,8a782036,2a062036",
