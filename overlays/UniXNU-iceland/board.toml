@@ -121,6 +121,7 @@ text_fixups = [
   "dyld_shared_cache_arm64e.03,5b6ce84,8a782036,2a062036",
 ]
 kernel_args = [
+  "window-auto=0",
   "-v",
   "serial=3",
   "debug=0x14e",
@@ -140,7 +141,7 @@ kernel_args = [
 # Mac17,11 identity chip_id from upstream macos-27.3-26C5035r profile
 chip_id = "6050"
 unique_chip_id = "required"
-owned_memory_size = "0x100000000"
+owned_memory_size = "0x180000000"
 owned_memory_excluded_ranges = 64
 loader_inputs = true
 owned_memory_outside_ranges = 64
