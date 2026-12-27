@@ -45,12 +45,13 @@ if [[ "${SKIP_UEFI_SUBMODULES:-0}" != "1" ]]; then
 fi
 clone_pinned "UniXNU-sheng" "https://github.com/UniXNU/UniXNU-sheng.git" "82b9ecf61bb4509fd69581cc8e160cc4a2e81272"
 git -C "$CHECKOUTS_DIR/UniXNU-sheng" submodule update --init --depth 1 \
-  drivers/Ath12kWifi drivers/ShengHidInput drivers/QcaBluetooth drivers/QcomDwc3 || true
+  drivers/Ath12kWifi drivers/ShengHidInput drivers/QcaBluetooth drivers/QcomDwc3 drivers/QcomIris drivers/QcomCamera || true
 
 echo "== Applying verified OPD2513 overlays =="
 cp -a "$REPO_ROOT/overlays/UniXNU/." "$CHECKOUTS_DIR/UniXNU/"
 cp -a "$REPO_ROOT/overlays/UniXNU-iceland/." "$CHECKOUTS_DIR/UniXNU-iceland/"
 cp -a "$REPO_ROOT/overlays/UniXNU-sm8850-common/." "$CHECKOUTS_DIR/UniXNU-sm8850-common/"
+cp -a "$REPO_ROOT/overlays/UniXNU-sheng/." "$CHECKOUTS_DIR/UniXNU-sheng/"
 cp -a "$REPO_ROOT/overlays/uefi-iceland/." "$CHECKOUTS_DIR/uefi-iceland/"
 
 echo ""
