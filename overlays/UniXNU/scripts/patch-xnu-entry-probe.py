@@ -453,6 +453,12 @@ _start:
         sites.append((AFTER_MMU_VA, 3, {'target': AFTER_MMU_VA + 4}))
         description = f'stage 3 reset {args.reset_delay} s after the MMU is on'
 
+    exhaustion_sites = []
+    if args.no_reset:
+        loops = [va for va in range(START_FIRST_CPU, MMU_ENABLE_VA, 4) if word(va) == 0x14000000]
+        if len(loops) != 1:
+            raise SystemExit(f'expected one bootstrap exhaustion loop, got {len(loops)}')
+        exhaustion_sites = loops
     with tempfile.TemporaryDirectory() as tmp:
         for site, stage, symbols in sites:
             source = RESET_BEFORE if (stage == 4 and args.reset_before) else SOURCES[stage].format(ticks=TIMEBASE * args.reset_delay)
@@ -460,8 +466,17 @@ _start:
             if len(code) > CAVE_SIZE:
                 raise SystemExit(f'Stage {stage} code is too large')
             data[file_offset(CAVES[stage]):file_offset(CAVES[stage]) + len(code)] = code
+        if exhaustion_sites:
+            source = '.text\n.global _start\n_start:\n' + PAINT.format(args='x20', xoff=48, lo='0x0000', hi='0xFFFF') + '1:\n  b 1b\n'
+            code = assemble(source, CAVES[3], {}, Path(tmp))
+            if len(code) > CAVE_SIZE:
+                raise SystemExit('Exhaustion marker code too large')
+            data[file_offset(CAVES[3]):file_offset(CAVES[3]) + len(code)] = code
     for site, stage, _ in sites:
         struct.pack_into('<I', data, file_offset(site), branch(site, CAVES[stage]))
+    for va in exhaustion_sites:
+        struct.pack_into('<I', data, file_offset(va), branch(va, CAVES[3]))
+        description += f', bootstrap exhaustion marker red at {va:#x}'
     if False and args.panic_screen:  # boot-progress stage 1/2 only; panic screen disabled for diagnostics
         # Right after the last probe cave in use, so the padding is shared as tightly as possible.
         PANIC_CAVE = max(CAVES[stage] for _, stage, _ in sites) + CAVE_SIZE
