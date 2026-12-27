@@ -28,20 +28,24 @@ clone_pinned() {
   fi
 }
 
-clone_pinned "UniXNU" "https://github.com/UniXNU/UniXNU.git" "7b1237932be1c66c85b39ddb702e1473deb1cc3b"
-git -C "$CHECKOUTS_DIR/UniXNU" submodule update --init --depth 1 drivers/DarwinBoot drivers/QcomGeniSpi
-clone_pinned "UniXNU-iceland" "https://github.com/zhangxucheng018/UniXNU-iceland.git" "4600ec2a65bd16abdb7c97958afa62559ac1cc14"
-git -C "$CHECKOUTS_DIR/UniXNU-iceland" submodule update --init --recursive --depth 1
+# Upgraded 2026-12-27: UniXNU main 988d8aff (12-26), UniXNU-iceland main ed9dc17c (12-22, includes
+# install-7.28 wave: UBWC 6.0 / 144Hz DFPS / Wi-Fi+BT / power / native audio / camera / video / DP),
+# UniXNU-sheng 82b9ecf (12-25 v1.0.0 pin), sm8850-common unchanged (Sunshineix 01dc053).
+# Overlays are now DELTA-ONLY: only board.toml (200 GiB partition LBAs), unixnu.local.toml, the sm8850 soc
+# patch series/dts the new board.toml still expects, and the UEFI icelandPkg files. Everything else comes
+# straight from the upstream checkouts.
+clone_pinned "UniXNU" "https://github.com/UniXNU/UniXNU.git" "988d8affbe863b62a4101cef5164b8acfd1e555e"
+clone_pinned "UniXNU-iceland" "https://github.com/UniXNU/UniXNU-iceland.git" "ed9dc17c91cfc994d755c8bc76c2de70aed3c20d"
+git -C "$CHECKOUTS_DIR/UniXNU-iceland" submodule update --init --recursive --depth 1 || true
 clone_pinned "UniXNU-sm8850-common" "https://github.com/Sunshineix/UniXNU-sm8850-common.git" "01dc053d5bc4a8590b4f66a65761bbb998de8066"
 clone_pinned "uefi-iceland" "https://github.com/Project-Silicium/Mu-Silicium.git" "08427148f2f344615b0106922aefdfaea6f1269c"
 if [[ "${SKIP_UEFI_SUBMODULES:-0}" != "1" ]]; then
   git -C "$CHECKOUTS_DIR/uefi-iceland" submodule update --init --depth 1 \
     Common/Mu Common/Mu_OEM_Sample Silicium-ACPI Silicon/Silicium/OpensslPkg/Library/OpensslLib/openssl
 fi
-clone_pinned "UniXNU-sheng" "https://github.com/UniXNU/UniXNU-sheng.git" "632d260efe314b07a481d260367b4d4984a2c4b2"
+clone_pinned "UniXNU-sheng" "https://github.com/UniXNU/UniXNU-sheng.git" "82b9ecf61bb4509fd69581cc8e160cc4a2e81272"
 git -C "$CHECKOUTS_DIR/UniXNU-sheng" submodule update --init --depth 1 \
-  drivers/Ath12kWifi drivers/ShengHidInput drivers/QcaBluetooth drivers/QcomDwc3
-clone_pinned "NativeMetal" "https://github.com/UniXNU/NativeMetal.git" "83ab115eccccf2b8f8c9e325257232f54fc6b5ea"
+  drivers/Ath12kWifi drivers/ShengHidInput drivers/QcaBluetooth drivers/QcomDwc3 || true
 
 echo "== Applying verified OPD2513 overlays =="
 cp -a "$REPO_ROOT/overlays/UniXNU/." "$CHECKOUTS_DIR/UniXNU/"

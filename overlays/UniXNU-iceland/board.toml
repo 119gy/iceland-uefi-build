@@ -9,9 +9,8 @@ description = "OnePlus Pad 3 Pro (OPD2513 / OP6547L1, SM8850P, 16 GB RAM, 3392x2
 kit = "iceland"
 
 [userdata]
-# Dedicated non-overlapping 200.000 GiB UniXNU partition (sda16 "unixnu", trimmed for this 16GB/512GB device).
-# ColorOS 17 userdata (sda15) occupies LBA 4444908..72015615 (257.762 GiB); rawdump (sda11) is 49736..115271.
-# Trimmed from 300 GiB -> 200 GiB so the user's existing userdata (177.5 GiB used) does not need to be wiped.
+# Dedicated non-overlapping 200.000 GiB UniXNU partition (sda16 "unixnu", carved for THIS 16GB/512GB device).
+# ColorOS userdata (sda15) occupies LBA 4444908..72015615; unixnu = LBA 72015616..124444415 (52,428,800 x 4096 B sectors).
 first_lba = 72015616
 last_lba = 124444415
 lba_bytes = 4096
@@ -51,6 +50,12 @@ archives = [
   "build-iceland-source-storage.py",
   "build-iceland-legacy-display.py",
   "build-iceland-adreno840.py",
+]
+
+[kernel.prelink]
+# Exclude stock AppleCredentialManager.kext so MinimalAppleACM (package/acm, boot-arg acm=3) owns the class without OSMetaClass clash.
+extra_args = [
+  "--root", "!com.apple.driver.AppleCredentialManager",
 ]
 
 [device_tree]
@@ -116,63 +121,19 @@ text_fixups = [
   "dyld_shared_cache_arm64e.03,5b6ce84,8a782036,2a062036",
 ]
 kernel_args = [
-  "window-auto=0",
-  "opd2513-ufs-test=0",
-  "opd2513-panic-reboot=0",
-  "timebase-hz=19200000",
-  "timebase-user=1",
-  "offline-apfs-load=1",
-  "offline-mobile-graphics-load=1",
-  "offline-legacy-register=1",
-  "offline-legacy-gop=1",
-  "offline-legacy-unit-scale=2",
-  "offline-legacy-pm=1",
-  "offline-legacy-validate=1",
-  "offline-legacy-transfer=1",
-  "offline-legacy-cpu-present=1",
-  "offline-legacy-phase=4",
-  "offline-key-events=1",
-  "aks=1",
-  "fb-half=2",
-  "fb-gpu=1",
-  "fb-bgra=1",
-  "no-lc=1",
-  "ca-triple-buffer=1",
-  "ca-free-wakeup=1",
-  "ci-mps=0",
-  "vsync=60",
-  "kt_fixed_zones=120",
-  "-no_slto_panic",
-  "smp=1",
-  "armcpu-spi-ipi=1",
-  "armcpu-self-ipi=1",
-  "iceland-gpu=11",
-  "gpu-metal=1",
-  "gpu-addon=1",
-  "gpu-bundle-system=1",
-  "backlight=1",
-  "backlight-control=1",
-  "battery=1",
-  "buttons=1",
-  "offline-hid-input=1",
-  "touch-hid=1",
-  "touch=4",
-  "usb=2",
-  "adsp=2",
-  "audio=3",
-  "wifi=2",
-  "bt=2",
-  "ethernet=1",
+  "-v",
+  "serial=3",
   "debug=0x14e",
-  "vc-text=1",
-  "acm_fastsim=1",
+  "timebase-hz=24000000",
+  "timebase-user=1",
+  "acm=3",
   "apfs-boot-shim=1",
   "cs-lazy=1",
   "boot-payload-release=1",
   "use_contiguous_hint=0",
   "interrupt-masked-debug-mode=0",
   "sched_preemption_disable_debug_mode=0",
-  "-v",
+  "opd2513-panic-reboot=0",
 ]
 
 [payload.adt]
@@ -186,7 +147,6 @@ owned_memory_outside_ranges = 64
 # Fixed Low-DDR DMA arenas used by board drivers (must NOT be adopted by XNU VM)
 owned_memory_outside_reserved = [
   "0xac000000:0x00100000", # IcelandAudioProbe kLowDmaPa (64 KiB 32-bit DMA)
-  "0xac100000:0x00100000", # OPD2513 UFS 4.1 32-bit DMA window (128 KiB in Low_RAM_A64)
   "0xb0000000:0x08000000", # IcelandWifiRuntime kWifiDmaPa (128 MiB Peach DMA arena)
 ]
 packed_data_ramdisk = true
@@ -197,7 +157,7 @@ tool = "scripts/build-boot-runtime.py"
 target = "macos27"
 build = "26C5035r"
 data_seed_tool = "scripts/make-macos-data-seed.py"
-data_gib = 128
+data_gib = 64
 skip_setup = true
 boot_shims = true
 trust_components = ["StaticTrustCache", "Cryptex1,SystemTrustCache", "Cryptex1,AppTrustCache"]
