@@ -278,6 +278,7 @@ def main():
         a840_dir / 'IcelandCmdDb.c',
         a840_dir / 'IcelandGmu.c',
         a840_dir / 'IcelandHfi.c',
+        a840_dir / 'iceland_sched_hook_stub.c',
     ]
     for src in c_sources:
         dst = objs_dir / (src.stem + '.o')
