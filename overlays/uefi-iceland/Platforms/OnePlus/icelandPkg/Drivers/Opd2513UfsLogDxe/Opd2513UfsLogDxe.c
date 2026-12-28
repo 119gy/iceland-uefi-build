@@ -456,6 +456,40 @@ UfsTryHiberExit (
 
 STATIC
 EFI_STATUS
+UfsUicCmd (
+  IN  UINT32  Opcode,
+  IN  UINT32  Arg1,
+  IN  UINT32  Arg2,
+  IN  UINT32  Arg3,
+  OUT UINT32  *OutIs,
+  OUT UINT32  *OutArg2,
+  OUT UINT32  *OutArg3,
+  OUT UINT32  *OutIters
+  )
+{
+  UINTN  T;
+
+  UfsWr (REG_IS, IS_UCCS | IS_UHXS | IS_UHES);
+  UfsWr (REG_UCMDARG1, Arg1);
+  UfsWr (REG_UCMDARG2, Arg2);
+  UfsWr (REG_UCMDARG3, Arg3);
+  UfsWr (REG_UICCMD, Opcode);
+  for (T = 0; T < 5000; T++) {
+    if ((UfsRd (REG_IS) & IS_UCCS) != 0) {
+      break;
+    }
+    gBS->Stall (200);
+  }
+  *OutIs    = UfsRd (REG_IS);
+  *OutArg2  = UfsRd (REG_UCMDARG2);
+  *OutArg3  = UfsRd (REG_UCMDARG3);
+  *OutIters = (UINT32)T;
+  UfsWr (REG_IS, IS_UCCS | IS_UHXS | IS_UHES);
+  return (T < 5000) ? EFI_SUCCESS : EFI_TIMEOUT;
+}
+
+STATIC
+EFI_STATUS
 UfsExecScsi (
   IN     UINT8        Lun,
   IN     CONST UINT8  *Cdb,
@@ -1335,8 +1369,20 @@ Opd2513UfsLogEntry (
    * Always do UIC DME_HIBER_EXIT + SSU ACTIVE (0xD0, pc=0x10) before the first TUR.
    */
   DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:W0 is=%x hcs=%x\n", UfsRd (REG_IS), UfsRd (REG_HCS)));
-  UfsTryHiberExit ();
-  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:W1 is=%x hcs=%x\n", UfsRd (REG_IS), UfsRd (REG_HCS)));
+  {
+    UINT32  UicIs = 0, UicArg2 = 0, UicArg3 = 0, UicIters = 0;
+
+    Status = UfsUicCmd (0x01U, 0x15710000U, 0, 0, &UicIs, &UicArg2, &UicArg3, &UicIters); /* DME_GET PA_PWRMODE */
+    DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:X1 dmeget-power st=%r it=%u is=%x res=%x val=%x\n", Status, UicIters, UicIs, UicArg2 & 0xFFU, UicArg3));
+    Status = UfsUicCmd (0x18U, 0, 0, 0, &UicIs, &UicArg2, &UicArg3, &UicIters);         /* DME_HIBER_EXIT */
+    DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:X2 hiber-exit st=%r it=%u is=%x res=%x\n", Status, UicIters, UicIs, UicArg2 & 0xFFU));
+    Status = UfsUicCmd (0x01U, 0x15710000U, 0, 0, &UicIs, &UicArg2, &UicArg3, &UicIters); /* DME_GET PA_PWRMODE */
+    DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:X3 dmeget2 st=%r it=%u is=%x res=%x val=%x\n", Status, UicIters, UicIs, UicArg2 & 0xFFU, UicArg3));
+    Status = UfsUicCmd (0x16U, 0, 0, 0, &UicIs, &UicArg2, &UicArg3, &UicIters);         /* DME_LINK_STARTUP */
+    DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:X4 link-startup st=%r it=%u is=%x res=%x\n", Status, UicIters, UicIs, UicArg2 & 0xFFU));
+    Status = UfsUicCmd (0x01U, 0x15710000U, 0, 0, &UicIs, &UicArg2, &UicArg3, &UicIters); /* DME_GET PA_PWRMODE */
+    DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:X5 dmeget3 st=%r it=%u is=%x res=%x val=%x\n", Status, UicIters, UicIs, UicArg2 & 0xFFU, UicArg3));
+  }
   gBS->Stall (10000);
   ZeroMem (Cdb, sizeof (Cdb));
   Cdb[0] = 0x1B; /* START STOP UNIT */
