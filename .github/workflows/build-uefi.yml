@@ -58,7 +58,7 @@ jobs:
 
       - name: build
         working-directory: mu
-        run: python3 build_uefi.py -d iceland -r RELEASE
+        run: python3 build_uefi.py -d iceland -r DEBUG
 
       - name: upload
         uses: actions/upload-artifact@v4
