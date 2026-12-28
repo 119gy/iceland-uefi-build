@@ -548,7 +548,6 @@ UfsExecScsi (
   Ucd  = mUcdBuf;
   ZeroMem (Utrd, 32);
   ZeroMem (Ucd, 4096);
-  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S3c zeroed dbr=%x\n", UfsRd (REG_UTRLDBR)));
 
   Upiu = Ucd;
   Upiu[0] = 0x01; /* COMMAND UPIU */
@@ -557,7 +556,6 @@ UfsExecScsi (
   Upiu[3] = 0;    /* Task tag 0 */
   PutBe32 (Upiu + 12, DataLen);
   CopyMem (Upiu + 16, Cdb, CdbLen);
-  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S3d upiu\n"));
 
   PrdtCount = 0;
   if ((DataLen > 0) && (Data != NULL)) {
@@ -595,20 +593,15 @@ UfsExecScsi (
   Utrd[6] = ((512U / 4U) << 16) | (512U / 4U);
   /* JESD223E UTRD DW7: [31:16]=PRDTO (1024/4), [15:0]=PRDTL (PrdtCount) */
   Utrd[7] = ((1024U / 4U) << 16) | (PrdtCount & 0xFFFFU);
-  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S3e utrd %08x %08x %08x %08x %08x %08x %08x %08x\n",
-          Utrd[0], Utrd[1], Utrd[2], Utrd[3], Utrd[4], Utrd[5], Utrd[6], Utrd[7]));
 
   WriteBackInvalidateDataCacheRange (Ucd, 4096);
   WriteBackInvalidateDataCacheRange (Utrd, 64);
   ArmDataSynchronizationBarrier ();
-  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S3f wb-cache\n"));
 
   UfsWr (REG_IS, IS_UTRCS);
-  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S3g is-cleared\n"));
-  UfsWr (REG_UTRLDBR, 0U);
-  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S3h dbr-w0 rd=%x\n", UfsRd (REG_UTRLDBR)));
+  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:Z1 doorbell dir=%u len=%u\n", (UINT32)Dir, (UINT32)DataLen));
   UfsWr (REG_UTRLDBR, 1U);
-  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S4 scsi doorbell dir=%u len=%u\n", (UINT32)Dir, (UINT32)DataLen));
+  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S4 doorbell-done\n"));
 
   for (Timeout = 0; Timeout < 50000; Timeout++) {
     if ((UfsRd (REG_UTRLDBR) & 1U) == 0) {
@@ -1368,20 +1361,29 @@ Opd2513UfsLogEntry (
    * power condition 0x30 before handoff: the UFS device/link may be asleep.
    * Always do UIC DME_HIBER_EXIT + SSU ACTIVE (0xD0, pc=0x10) before the first TUR.
    */
-  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:W0 is=%x hcs=%x\n", UfsRd (REG_IS), UfsRd (REG_HCS)));
+  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:W0 is=%x hcs=%x ahit=%x\n", UfsRd (REG_IS), UfsRd (REG_HCS), UfsRd (0x18U)));
   {
-    UINT32  UicIs = 0, UicArg2 = 0, UicArg3 = 0, UicIters = 0;
+    UINT32  UicIs = 0, UicA2 = 0, UicA3 = 0, UicIt = 0;
+    UINT32  X1S, X1It, X1Res, X1Val, X2S, X2It, X2Res, X2Is;
+    UINT32  X3S, X3It, X3Res, X3Val, X4S, X4It, X4Res, X4Is;
+    UINT32  X5S, X5It, X5Res, X5Val;
+    UINT32  St;
 
-    Status = UfsUicCmd (0x01U, 0x15710000U, 0, 0, &UicIs, &UicArg2, &UicArg3, &UicIters); /* DME_GET PA_PWRMODE */
-    DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:X1 dmeget-power st=%r it=%u is=%x res=%x val=%x\n", Status, UicIters, UicIs, UicArg2 & 0xFFU, UicArg3));
-    Status = UfsUicCmd (0x18U, 0, 0, 0, &UicIs, &UicArg2, &UicArg3, &UicIters);         /* DME_HIBER_EXIT */
-    DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:X2 hiber-exit st=%r it=%u is=%x res=%x\n", Status, UicIters, UicIs, UicArg2 & 0xFFU));
-    Status = UfsUicCmd (0x01U, 0x15710000U, 0, 0, &UicIs, &UicArg2, &UicArg3, &UicIters); /* DME_GET PA_PWRMODE */
-    DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:X3 dmeget2 st=%r it=%u is=%x res=%x val=%x\n", Status, UicIters, UicIs, UicArg2 & 0xFFU, UicArg3));
-    Status = UfsUicCmd (0x16U, 0, 0, 0, &UicIs, &UicArg2, &UicArg3, &UicIters);         /* DME_LINK_STARTUP */
-    DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:X4 link-startup st=%r it=%u is=%x res=%x\n", Status, UicIters, UicIs, UicArg2 & 0xFFU));
-    Status = UfsUicCmd (0x01U, 0x15710000U, 0, 0, &UicIs, &UicArg2, &UicArg3, &UicIters); /* DME_GET PA_PWRMODE */
-    DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:X5 dmeget3 st=%r it=%u is=%x res=%x val=%x\n", Status, UicIters, UicIs, UicArg2 & 0xFFU, UicArg3));
+    St = (UINT32)UfsUicCmd (0x01U, 0x15710000U, 0, 0, &UicIs, &UicA2, &UicA3, &UicIt); /* DME_GET PA_PWRMODE */
+    X1S = (St == (UINT32)EFI_SUCCESS) ? 0U : 1U; X1It = UicIt; X1Res = UicA2 & 0xFFU; X1Val = UicA3;
+    St = (UINT32)UfsUicCmd (0x18U, 0, 0, 0, &UicIs, &UicA2, &UicA3, &UicIt);         /* DME_HIBER_EXIT */
+    X2S = (St == (UINT32)EFI_SUCCESS) ? 0U : 1U; X2It = UicIt; X2Res = UicA2 & 0xFFU; X2Is = UicIs;
+    St = (UINT32)UfsUicCmd (0x01U, 0x15710000U, 0, 0, &UicIs, &UicA2, &UicA3, &UicIt); /* DME_GET PA_PWRMODE */
+    X3S = (St == (UINT32)EFI_SUCCESS) ? 0U : 1U; X3It = UicIt; X3Res = UicA2 & 0xFFU; X3Val = UicA3;
+    St = (UINT32)UfsUicCmd (0x16U, 0, 0, 0, &UicIs, &UicA2, &UicA3, &UicIt);         /* DME_LINK_STARTUP */
+    X4S = (St == (UINT32)EFI_SUCCESS) ? 0U : 1U; X4It = UicIt; X4Res = UicA2 & 0xFFU; X4Is = UicIs;
+    St = (UINT32)UfsUicCmd (0x01U, 0x15710000U, 0, 0, &UicIs, &UicA2, &UicA3, &UicIt); /* DME_GET PA_PWRMODE */
+    X5S = (St == (UINT32)EFI_SUCCESS) ? 0U : 1U; X5It = UicIt; X5Res = UicA2 & 0xFFU; X5Val = UicA3;
+
+    DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:XSUM1 1:%u/%u/%x/%x 2:%u/%u/%x 3:%u/%u/%x/%x\n",
+            X1S, X1It, X1Res, X1Val, X2S, X2It, X2Res, X3S, X3It, X3Res, X3Val));
+    DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:XSUM2 4:%u/%u/%x is4=%x 5:%u/%u/%x/%x is2=%x\n",
+            X4S, X4It, X4Res, X4Is, X5S, X5It, X5Res, X5Val, X2Is));
   }
   gBS->Stall (10000);
   ZeroMem (Cdb, sizeof (Cdb));
