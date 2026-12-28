@@ -561,7 +561,8 @@ UfsExecScsi (
   Utrd[6] = ((512U / 4U) << 16) | (512U / 4U);
   /* JESD223E UTRD DW7: [31:16]=PRDTO (1024/4), [15:0]=PRDTL (PrdtCount) */
   Utrd[7] = ((1024U / 4U) << 16) | (PrdtCount & 0xFFFFU);
-  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S3e utrd dw0=%x dw4=%x dw7=%x\n", Utrd[0], Utrd[4], Utrd[7]));
+  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S3e utrd %08x %08x %08x %08x %08x %08x %08x %08x\n",
+          Utrd[0], Utrd[1], Utrd[2], Utrd[3], Utrd[4], Utrd[5], Utrd[6], Utrd[7]));
 
   WriteBackInvalidateDataCacheRange (Ucd, 4096);
   WriteBackInvalidateDataCacheRange (Utrd, 64);
@@ -570,6 +571,8 @@ UfsExecScsi (
 
   UfsWr (REG_IS, IS_UTRCS);
   DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S3g is-cleared\n"));
+  UfsWr (REG_UTRLDBR, 0U);
+  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S3h dbr-w0 rd=%x\n", UfsRd (REG_UTRLDBR)));
   UfsWr (REG_UTRLDBR, 1U);
   DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S4 scsi doorbell dir=%u len=%u\n", (UINT32)Dir, (UINT32)DataLen));
 
@@ -1257,6 +1260,20 @@ Opd2513UfsLogEntry (
     Cap, Ver, Hcs, Hce, Utrlba, Utrlrsr, McqCfg
     ));
 
+  /* Diagnostic: dump ABL's leftover UTRL slot0 UTRD + its UCD (proven-good encoding) */
+  if ((Utrlba >= 0x80000000ULL) && (Utrlba < 0x100000000ULL) && ((Utrlba & 0x1FU) == 0)) {
+    volatile UINT32  *Au     = (volatile UINT32 *)(UINTN)Utrlba;
+    UINT64           AblUcd = ((UINT64)Au[5] << 32) | (UINT64)Au[4];
+    DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:ABLUTRD %08x %08x %08x %08x %08x %08x %08x %08x\n",
+            Au[0], Au[1], Au[2], Au[3], Au[4], Au[5], Au[6], Au[7]));
+    if (((AblUcd >= 0xB00F0000ULL) && (AblUcd < 0xC3290000ULL)) ||
+        ((AblUcd >= 0x82800000ULL) && (AblUcd < 0x8AA00000ULL))) {
+      volatile UINT32  *Ac = (volatile UINT32 *)(UINTN)AblUcd;
+      DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:ABLUCD %08x %08x %08x %08x %08x %08x %08x %08x\n",
+              Ac[0], Ac[1], Ac[2], Ac[3], Ac[4], Ac[5], Ac[6], Ac[7]));
+    }
+  }
+
   AsciiSPrint (SmmuSummary, sizeof (SmmuSummary), "SMMU(bypass-by-ABL)");
 
   if (((Hce & 1U) == 0) || ((Hcs & HCS_DP) == 0)) {
@@ -1304,7 +1321,8 @@ Opd2513UfsLogEntry (
   UfsWr (REG_UTRLBAU, (UINT32)((UINT64)(UINTN)mUtrlBuf >> 32));
   UfsWr (REG_UTRLRSR, 1U);
   gBS->Stall (500);
-  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S3 utrl-set rsr=%x is=%x ba=%llx\n", UfsRd (REG_UTRLRSR), UfsRd (REG_IS),
+  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S3 utrl-set rsr=%x is=%x ie=%x ba=%llx\n", UfsRd (REG_UTRLRSR), UfsRd (REG_IS),
+          UfsRd (REG_IE),
           ((UINT64)UfsRd (REG_UTRLBAU) << 32) | (UINT64)UfsRd (REG_UTRLBA)));
 
   /* Stage 2: Wake link if asleep (HIBERN8 + START STOP UNIT ACTIVE to W-LU 0xD0), then TEST UNIT READY */
