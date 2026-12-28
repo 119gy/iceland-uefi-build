@@ -53,4 +53,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Mu-iceland
-          path: mu/Mu-iceland*.img
+          path: |
+            mu/Mu-iceland*.img
+            mu/Mu-iceland*.fd
+            mu/Build/**/FV/*.fd
+            mu/Build/**/FV/*.Fv
