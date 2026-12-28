@@ -41,6 +41,17 @@ jobs:
           mkdir -p mu/Resources/DTBs
           cp inputs/Resources/DTBs/iceland.dtb mu/Resources/DTBs/iceland.dtb
           printf 'dummy' > mu/Resources/ramdisk
+          # UniXNU + DarwinBoot UEFI packages (from pinned UniXNU; submodule drivers/DarwinBoot)
+          git clone --depth 50 https://github.com/UniXNU/UniXNU.git unixnu
+          git -C unixnu checkout 5bb4488 || true
+          git -C unixnu submodule update --init --depth 1 drivers/DarwinBoot || true
+          test -d unixnu/package/UniXNUPkg
+          test -d unixnu/drivers/DarwinBoot/DarwinBootPkg
+          cp -r unixnu/package/UniXNUPkg mu/UniXNUPkg
+          cp -r unixnu/drivers/DarwinBoot/DarwinBootPkg mu/DarwinBootPkg
+          # iceland-uefi-build overlays (icelandPkg dsc/fdf with UniXNU entries, Sec cache fixes, BootShim)
+          cp -r overlays/uefi-iceland/. mu/
+          ls mu/UniXNUPkg mu/DarwinBootPkg >/dev/null
 
       - name: python deps
         run: python3 -m pip install -r mu/pip-requirements.txt
