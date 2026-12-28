@@ -63,7 +63,15 @@
 #define LOG_FIRST_LBA       49736ULL
 #define LOG_MAX_SECTORS     2048ULL  /* 8 MiB hard upper limit inside rawdump (49736..115271) */
 #define RAWDUMP_LAST_LBA    115271ULL
-#define MAX_XFER_SECTORS    64U      /* 256 KiB per single SCSI READ/WRITE(10) */
+#define MAX_XFER_SECTORS    28U      /* 112 KiB per single SCSI READ/WRITE(10), fits low DMA window */
+
+/* Fixed 128 KiB low-RAM UFS DMA window (mirrors XNU opd_ufs OPD_DMA_PHYS_BASE).
+ * ABL leaves UFS SID 0x60 in 32-bit bypass DMA; the proven iceland layout uses
+ * 0x82900000..0x82920000 for UTRL/UCD/DATA (guardian sits right after at 0x82920000). */
+#define OPD_UFS_DMA_UTRL_PA 0x82900000ULL
+#define OPD_UFS_DMA_UCD_PA  0x82901000ULL
+#define OPD_UFS_DMA_DATA_PA 0x82902000ULL
+#define OPD_UFS_DMA_SEC_PA  0x8291F000ULL
 
 #define UTRD_DIR_NONE       0U
 #define UTRD_DIR_WRITE      1U
@@ -1261,16 +1269,22 @@ Opd2513UfsLogEntry (
     return EFI_SUCCESS;
   }
 
-  /* Allocate 4 KiB-aligned DMA structures in DXE memory */
-  mUtrlBuf   = AllocatePages (1);
-  mUcdBuf    = AllocatePages (1);
-  mDataBuf   = AllocatePages (MAX_XFER_SECTORS);
-  mSectorBuf = AllocatePages (1);
+  /* Use the fixed 128 KiB low-RAM UFS DMA window (0x82900000..0x82920000) */
+  mUtrlBuf   = (UINT8 *)(UINTN)OPD_UFS_DMA_UTRL_PA;
+  mUcdBuf    = (UINT8 *)(UINTN)OPD_UFS_DMA_UCD_PA;
+  mDataBuf   = (UINT8 *)(UINTN)OPD_UFS_DMA_DATA_PA;
+  mSectorBuf = (UINT8 *)(UINTN)OPD_UFS_DMA_SEC_PA;
   mChunkBuf  = AllocateZeroPool (MAX_XFER_SECTORS * UFS_SECTOR_SIZE);
-  if ((mUtrlBuf == NULL) || (mUcdBuf == NULL) || (mDataBuf == NULL) || (mSectorBuf == NULL) || (mChunkBuf == NULL)) {
+  if (mChunkBuf == NULL) {
     DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG: DMA buffer allocation failed\n"));
     return EFI_SUCCESS;
   }
+  ZeroMem (mUtrlBuf, 4096);
+  ZeroMem (mUcdBuf, 4096);
+  ZeroMem (mDataBuf, MAX_XFER_SECTORS * UFS_SECTOR_SIZE);
+  ZeroMem (mSectorBuf, 4096);
+  WriteBackInvalidateDataCacheRange (mUtrlBuf, 4096);
+  WriteBackInvalidateDataCacheRange (mUcdBuf, 4096);
   DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S1 alloc utrl=%p ucd=%p data=%p sec=%p chunk=%p\n",
           mUtrlBuf, mUcdBuf, mDataBuf, mSectorBuf, mChunkBuf));
 
@@ -1290,7 +1304,8 @@ Opd2513UfsLogEntry (
   UfsWr (REG_UTRLBAU, (UINT32)((UINT64)(UINTN)mUtrlBuf >> 32));
   UfsWr (REG_UTRLRSR, 1U);
   gBS->Stall (500);
-  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S3 utrl-set rsr=%x is=%x\n", UfsRd (REG_UTRLRSR), UfsRd (REG_IS)));
+  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S3 utrl-set rsr=%x is=%x ba=%llx\n", UfsRd (REG_UTRLRSR), UfsRd (REG_IS),
+          ((UINT64)UfsRd (REG_UTRLBAU) << 32) | (UINT64)UfsRd (REG_UTRLBA)));
 
   /* Stage 2: Wake link if asleep (HIBERN8 + START STOP UNIT ACTIVE to W-LU 0xD0), then TEST UNIT READY */
   UINT32 InitIs = UfsRd (REG_IS);
