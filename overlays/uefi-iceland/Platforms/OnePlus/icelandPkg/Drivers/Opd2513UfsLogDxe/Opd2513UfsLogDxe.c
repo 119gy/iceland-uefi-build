@@ -496,6 +496,8 @@ UfsExecScsi (
     }
   }
 
+  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S3b scsi enter dir=%u len=%u\n", (UINT32)Dir, (UINT32)DataLen));
+
   if ((UfsRd (REG_UTRLDBR) & 1U) != 0) {
     return EFI_DEVICE_ERROR;
   }
@@ -504,6 +506,7 @@ UfsExecScsi (
   Ucd  = mUcdBuf;
   ZeroMem (Utrd, 32);
   ZeroMem (Ucd, 4096);
+  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S3c zeroed dbr=%x\n", UfsRd (REG_UTRLDBR)));
 
   Upiu = Ucd;
   Upiu[0] = 0x01; /* COMMAND UPIU */
@@ -512,6 +515,7 @@ UfsExecScsi (
   Upiu[3] = 0;    /* Task tag 0 */
   PutBe32 (Upiu + 12, DataLen);
   CopyMem (Upiu + 16, Cdb, CdbLen);
+  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S3d upiu\n"));
 
   PrdtCount = 0;
   if ((DataLen > 0) && (Data != NULL)) {
@@ -549,12 +553,15 @@ UfsExecScsi (
   Utrd[6] = ((512U / 4U) << 16) | (512U / 4U);
   /* JESD223E UTRD DW7: [31:16]=PRDTO (1024/4), [15:0]=PRDTL (PrdtCount) */
   Utrd[7] = ((1024U / 4U) << 16) | (PrdtCount & 0xFFFFU);
+  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S3e utrd dw0=%x dw4=%x dw7=%x\n", Utrd[0], Utrd[4], Utrd[7]));
 
   WriteBackInvalidateDataCacheRange (Ucd, 4096);
   WriteBackInvalidateDataCacheRange (Utrd, 64);
   ArmDataSynchronizationBarrier ();
+  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S3f wb-cache\n"));
 
   UfsWr (REG_IS, IS_UTRCS);
+  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S3g is-cleared\n"));
   UfsWr (REG_UTRLDBR, 1U);
   DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S4 scsi doorbell dir=%u len=%u\n", (UINT32)Dir, (UINT32)DataLen));
 
@@ -1287,6 +1294,7 @@ Opd2513UfsLogEntry (
 
   /* Stage 2: Wake link if asleep (HIBERN8 + START STOP UNIT ACTIVE to W-LU 0xD0), then TEST UNIT READY */
   UINT32 InitIs = UfsRd (REG_IS);
+  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S3a initis=%x\n", InitIs));
   if (((InitIs & IS_UHES) != 0) && ((InitIs & IS_UHXS) == 0)) {
     DEBUG ((EFI_D_WARN, "OPD2513UFSLOG: Link in HIBERN8 (IS=%08x), waking...\n", InitIs));
     UfsTryHiberExit ();
