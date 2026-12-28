@@ -556,6 +556,7 @@ UfsExecScsi (
 
   UfsWr (REG_IS, IS_UTRCS);
   UfsWr (REG_UTRLDBR, 1U);
+  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S4 scsi doorbell dir=%u len=%u\n", (UINT32)Dir, (UINT32)DataLen));
 
   for (Timeout = 0; Timeout < 50000; Timeout++) {
     if ((UfsRd (REG_UTRLDBR) & 1U) == 0) {
@@ -563,6 +564,7 @@ UfsExecScsi (
     }
     gBS->Stall (50);
   }
+  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S5 scsi poll loop=%u dbr=%x\n", (UINT32)Timeout, UfsRd (REG_UTRLDBR)));
 
   if ((UfsRd (REG_UTRLDBR) & 1U) != 0) {
     return EFI_TIMEOUT;
@@ -1262,6 +1264,8 @@ Opd2513UfsLogEntry (
     DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG: DMA buffer allocation failed\n"));
     return EFI_SUCCESS;
   }
+  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S1 alloc utrl=%p ucd=%p data=%p sec=%p chunk=%p\n",
+          mUtrlBuf, mUcdBuf, mDataBuf, mSectorBuf, mChunkBuf));
 
   /* Program our own 1-slot UTRL list cleanly (saving ABL's registers) */
   mSavedUtrlba  = Utrlba;
@@ -1274,10 +1278,12 @@ Opd2513UfsLogEntry (
       gBS->Stall (10);
     }
   }
+  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S2 utrl-disabled rsr=%x\n", UfsRd (REG_UTRLRSR)));
   UfsWr (REG_UTRLBA, (UINT32)((UINT64)(UINTN)mUtrlBuf & 0xFFFFFFFFULL));
   UfsWr (REG_UTRLBAU, (UINT32)((UINT64)(UINTN)mUtrlBuf >> 32));
   UfsWr (REG_UTRLRSR, 1U);
   gBS->Stall (500);
+  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S3 utrl-set rsr=%x is=%x\n", UfsRd (REG_UTRLRSR), UfsRd (REG_IS)));
 
   /* Stage 2: Wake link if asleep (HIBERN8 + START STOP UNIT ACTIVE to W-LU 0xD0), then TEST UNIT READY */
   UINT32 InitIs = UfsRd (REG_IS);
