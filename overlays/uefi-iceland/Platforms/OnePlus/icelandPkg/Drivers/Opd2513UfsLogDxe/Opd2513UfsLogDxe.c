@@ -1265,6 +1265,8 @@ Opd2513UfsLogEntry (
   UINT64      TotalBlocks;
   UINT32      BlockSize;
   BOOLEAN     WriteOk;
+  UINT64      AblUcd = 0;
+  BOOLEAN     AblUse = FALSE;
 
   /* Probe Qualcomm Gunyah EL2 Hardware Watchdog SMC availability */
   mHwWdtStatus = GunyahWdtSmc (GH_WDT_STATUS, 0, 0);
@@ -1290,7 +1292,7 @@ Opd2513UfsLogEntry (
   /* Diagnostic: dump ABL's leftover UTRL slot0 UTRD + its UCD (proven-good encoding) */
   if ((Utrlba >= 0x80000000ULL) && (Utrlba < 0x100000000ULL) && ((Utrlba & 0x1FU) == 0)) {
     volatile UINT32  *Au     = (volatile UINT32 *)(UINTN)Utrlba;
-    UINT64           AblUcd = ((UINT64)Au[5] << 32) | (UINT64)Au[4];
+    AblUcd = ((UINT64)Au[5] << 32) | (UINT64)Au[4];
     DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:ABLUTRD %08x %08x %08x %08x %08x %08x %08x %08x\n",
             Au[0], Au[1], Au[2], Au[3], Au[4], Au[5], Au[6], Au[7]));
     if (((AblUcd >= 0xB00F0000ULL) && (AblUcd < 0xC3290000ULL)) ||
@@ -1298,6 +1300,43 @@ Opd2513UfsLogEntry (
       volatile UINT32  *Ac = (volatile UINT32 *)(UINTN)AblUcd;
       DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:ABLUCD %08x %08x %08x %08x %08x %08x %08x %08x\n",
               Ac[0], Ac[1], Ac[2], Ac[3], Ac[4], Ac[5], Ac[6], Ac[7]));
+    }
+  }
+
+  /* Diagnostic: apps-SMMU state for UFS stream 0x60 (reads only; Gunyah traps writes) */
+  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:SMMU0 begin\n"));
+  {
+    UINT32  SmmuIdr0  = MmioRead32 (0x15000020U);
+    UINT32  SmmuIdr1  = MmioRead32 (0x15000024U);
+    UINT32  SmmuCnt   = SmmuIdr0 & 0xFFU;
+    UINT32  SmmuBanks = SmmuIdr1 & 0xFFU;
+    UINT32  SmmuPages = 1U << (((SmmuIdr1 >> 28) & 7U) + 1U);
+    UINT32  Hits      = 0;
+    UINT32  SmI;
+    DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:SMMU idr0=%08x idr1=%08x cnt=%u banks=%u pages=%u\n",
+            SmmuIdr0, SmmuIdr1, SmmuCnt, SmmuBanks, SmmuPages));
+    if ((SmmuCnt > 0U) && (SmmuCnt <= 128U)) {
+      for (SmI = 0; SmI < SmmuCnt && SmI < 96U; SmI++) {
+        UINT32  Smr = MmioRead32 (0x15000800U + 4U * SmI);
+        if ((Smr & 0x80000000U) != 0U) {
+          UINT32  Mask = (Smr >> 16) & 0x7FFFU;
+          if ((((Smr ^ 0x60U) & 0xFFFFU) & ~Mask) == 0U) {
+            UINT32  S2cr  = MmioRead32 (0x15000C00U + 4U * SmI);
+            UINT32  Bank  = S2cr & 0xFFU;
+            UINT32  CbOff = (SmmuPages + Bank) * 4096U;
+            UINT32  Sctlr = (Bank < SmmuBanks) ? MmioRead32 (0x15000000U + CbOff) : 0U;
+            DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:SMMU60 idx=%u smr=%08x s2cr=%08x bank=%u sctlr=%08x\n",
+                    SmI, Smr, S2cr, Bank, Sctlr));
+            Hits++;
+            if (Hits >= 4U) {
+              break;
+            }
+          }
+        }
+      }
+      if (Hits == 0U) {
+        DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:SMMU60 no-matching-smr\n"));
+      }
     }
   }
 
@@ -1313,9 +1352,17 @@ Opd2513UfsLogEntry (
     return EFI_SUCCESS;
   }
 
-  /* Use the fixed 128 KiB low-RAM UFS DMA window (0x82900000..0x82920000) */
-  mUtrlBuf   = (UINT8 *)(UINTN)OPD_UFS_DMA_UTRL_PA;
-  mUcdBuf    = (UINT8 *)(UINTN)OPD_UFS_DMA_UCD_PA;
+  /* ufs10: prefer ABL's own UTRL/UCD addresses (its DMA is proven reachable by ABL) */
+  AblUse = ((Utrlba >= 0x80000000ULL) && (Utrlba < 0x100000000ULL) && ((Utrlba & 0x1FU) == 0U)) &&
+           (((AblUcd >= 0xB00F0000ULL) && (AblUcd < 0xC3290000ULL)) ||
+            ((AblUcd >= 0x82800000ULL) && (AblUcd < 0x8AA00000ULL)));
+  if (AblUse) {
+    mUtrlBuf = (UINT8 *)(UINTN)Utrlba;
+    mUcdBuf  = (UINT8 *)(UINTN)AblUcd;
+  } else {
+    mUtrlBuf = (UINT8 *)(UINTN)OPD_UFS_DMA_UTRL_PA;
+    mUcdBuf  = (UINT8 *)(UINTN)OPD_UFS_DMA_UCD_PA;
+  }
   mDataBuf   = (UINT8 *)(UINTN)OPD_UFS_DMA_DATA_PA;
   mSectorBuf = (UINT8 *)(UINTN)OPD_UFS_DMA_SEC_PA;
   mChunkBuf  = AllocateZeroPool (MAX_XFER_SECTORS * UFS_SECTOR_SIZE);
@@ -1332,23 +1379,27 @@ Opd2513UfsLogEntry (
   DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S1 alloc utrl=%p ucd=%p data=%p sec=%p chunk=%p\n",
           mUtrlBuf, mUcdBuf, mDataBuf, mSectorBuf, mChunkBuf));
 
-  /* Program our own 1-slot UTRL list cleanly (saving ABL's registers) */
-  mSavedUtrlba  = Utrlba;
-  mSavedUtrlrsr = Utrlrsr;
-  mUseOwnList   = TRUE;
+  if (AblUse) {
+    DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S2 use-abl utrl=%llx ucd=%llx rsr=%x\n", Utrlba, AblUcd, UfsRd (REG_UTRLRSR)));
+  } else {
+    /* Program our own 1-slot UTRL list cleanly (saving ABL's registers) */
+    mSavedUtrlba  = Utrlba;
+    mSavedUtrlrsr = Utrlrsr;
+    mUseOwnList   = TRUE;
 
-  if (Utrlrsr != 0) {
-    UfsWr (REG_UTRLRSR, 0);
-    for (UINTN T = 0; T < 1000 && (UfsRd (REG_UTRLRSR) & 1U) != 0; T++) {
-      gBS->Stall (10);
+    if (Utrlrsr != 0) {
+      UfsWr (REG_UTRLRSR, 0);
+      for (UINTN T = 0; T < 1000 && (UfsRd (REG_UTRLRSR) & 1U) != 0; T++) {
+        gBS->Stall (10);
+      }
     }
+    DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S2 utrl-disabled rsr=%x\n", UfsRd (REG_UTRLRSR)));
+    UfsWr (REG_UTRLBA, (UINT32)((UINT64)(UINTN)mUtrlBuf & 0xFFFFFFFFULL));
+    UfsWr (REG_UTRLBAU, (UINT32)((UINT64)(UINTN)mUtrlBuf >> 32));
+    UfsWr (REG_UTRLRSR, 1U);
+    gBS->Stall (500);
   }
-  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S2 utrl-disabled rsr=%x\n", UfsRd (REG_UTRLRSR)));
-  UfsWr (REG_UTRLBA, (UINT32)((UINT64)(UINTN)mUtrlBuf & 0xFFFFFFFFULL));
-  UfsWr (REG_UTRLBAU, (UINT32)((UINT64)(UINTN)mUtrlBuf >> 32));
-  UfsWr (REG_UTRLRSR, 1U);
-  gBS->Stall (500);
-  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S3 utrl-set rsr=%x is=%x ie=%x ba=%llx\n", UfsRd (REG_UTRLRSR), UfsRd (REG_IS),
+  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S3 rsr=%x is=%x ie=%x ba=%llx\n", UfsRd (REG_UTRLRSR), UfsRd (REG_IS),
           UfsRd (REG_IE),
           ((UINT64)UfsRd (REG_UTRLBAU) << 32) | (UINT64)UfsRd (REG_UTRLBA)));
 
