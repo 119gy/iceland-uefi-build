@@ -1328,6 +1328,23 @@ Opd2513UfsLogEntry (
   /* Stage 2: Wake link if asleep (HIBERN8 + START STOP UNIT ACTIVE to W-LU 0xD0), then TEST UNIT READY */
   UINT32 InitIs = UfsRd (REG_IS);
   DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:S3a initis=%x\n", InitIs));
+
+  /*
+   * ABL's leftover UTRD/UCD (ABLUTRD/ABLUCD) shows ABL issued SSU to W-LU 0xD0 with
+   * power condition 0x30 before handoff: the UFS device/link may be asleep.
+   * Always do UIC DME_HIBER_EXIT + SSU ACTIVE (0xD0, pc=0x10) before the first TUR.
+   */
+  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:W0 is=%x hcs=%x\n", UfsRd (REG_IS), UfsRd (REG_HCS)));
+  UfsTryHiberExit ();
+  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:W1 is=%x hcs=%x\n", UfsRd (REG_IS), UfsRd (REG_HCS)));
+  gBS->Stall (10000);
+  ZeroMem (Cdb, sizeof (Cdb));
+  Cdb[0] = 0x1B; /* START STOP UNIT */
+  Cdb[4] = 0x10; /* POWER CONDITION = ACTIVE (1 << 4) */
+  Status = UfsExecScsi (WLUN_UFS_DEVICE, Cdb, 6, UTRD_DIR_NONE, NULL, 0, &Ocs, &Resp, &Scsi);
+  DEBUG ((EFI_D_ERROR, "OPD2513UFSLOG:W2 ssu-act status=%r ocs=%x resp=%x scsi=%x\n", Status, Ocs, Resp, Scsi));
+  gBS->Stall (20000);
+
   if (((InitIs & IS_UHES) != 0) && ((InitIs & IS_UHXS) == 0)) {
     DEBUG ((EFI_D_WARN, "OPD2513UFSLOG: Link in HIBERN8 (IS=%08x), waking...\n", InitIs));
     UfsTryHiberExit ();
